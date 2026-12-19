@@ -226,6 +226,12 @@ machine_contract {
 
 Top-level `summary` / `kpi_summary` remain for backward compatibility.
 
+New successful historical (non-paper) runs also persist a versioned evidence
+pack within the run directory and expose its optional links in the existing
+report artifact map. The authoritative filenames, frame semantics, manifest
+and byte-integrity verification are defined in
+[Run Artifact Contract — Historical Run evidence](../docs/run-artifact-contract.md#historical-run-evidence-version-10).
+
 ### Sweep machine-facing block
 
 For run directories produced by `sweep`, `report.json` must expose:

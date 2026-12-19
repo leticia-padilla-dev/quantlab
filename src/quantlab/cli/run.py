@@ -16,6 +16,7 @@ from quantlab.backtest.engine import run_backtest
 from quantlab.backtest.metrics import compute_metrics
 from quantlab.execution.paper import run_paper_broker, save_trades_csv
 from quantlab.reporting.charts import plot_basic_equity, plot_price_signals
+from quantlab.reporting.historical_evidence import write_historical_evidence
 from quantlab.reporting.run_report import write_report as write_run_report
 from quantlab.reporting.trade_analytics import (
     aggregate_trade_metrics,
@@ -233,10 +234,10 @@ def handle_run_command(args) -> bool:
 
     try:
         # 1) Data
-        df = fetch_ohlc(args.ticker, args.start, args.end, interval=args.interval)
+        ohlcv = fetch_ohlc(args.ticker, args.start, args.end, interval=args.interval)
 
         # 2) Indicators
-        df = add_indicators(df)
+        df = add_indicators(ohlcv)
         if df.empty:
             if args.paper:
                 raise DataError(
@@ -300,6 +301,10 @@ def handle_run_command(args) -> bool:
         run_id = generate_run_id("run", config)
         runs_root = (Path("outputs") / "runs").resolve()
         store = RunStore(run_id, base_dir=str(runs_root))
+        if not args.paper:
+            # Run IDs can collide for identical configs within the same second.
+            # Reserve the historical directory before writing any artifacts.
+            store.run_path.mkdir(parents=True, exist_ok=False)
         run_dir = store.initialize().resolve()
         artifacts_dir = run_dir / "artifacts"
 
@@ -388,6 +393,9 @@ def handle_run_command(args) -> bool:
                 relative_run_path=run_id,
                 source_git_commit=source_git_commit,
                 run_id=run_id,
+            )
+            write_historical_evidence(
+                run_dir, config=config, ohlcv=ohlcv, timeseries=bt
             )
             store.write_metadata(metadata)
             store.write_config(config)
