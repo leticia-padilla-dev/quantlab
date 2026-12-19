@@ -241,6 +241,89 @@ In that case:
 - the produced artifact root is `outputs/paper_sessions/<session_id>/`
 - the returned `run_id` is the paper session identifier
 
+## Historical Run evidence (version 1.0)
+
+New successful plain historical runs (`paper=false`) persist three additional
+files in the canonical run directory. The CSVs contain the actual in-memory
+frames from that execution, with original row order and values. The data source
+is called once.
+
+| File | Content |
+|---|---|
+| `historical_ohlcv.csv` | Normalized source OHLCV, after source adjustment and missing-value filtering, before indicator warmup. Contains available `open`, `high`, `low`, `close`, `volume` columns. |
+| `historical_timeseries.csv` | Effective backtest rows after indicator warmup, including available OHLCV, indicators and the engine's per-bar columns below. |
+| `historical_evidence_manifest.json` | Versioned coverage, source and exact CSV byte hashes. |
+
+Both CSVs use UTF-8, LF line endings and a leading `timestamp` column containing
+ISO 8601 strings from their original index. A timezone-aware timestamp retains
+its offset and a naive timestamp retains its source semantics without an
+invented timezone. Timestamps refer to source bars, not submission or order
+timestamps. OHLC prices are in the ticker's quoted units, volume uses the source
+unit, and indicators use the existing strategy's representations.
+
+The effective series includes these existing engine columns.
+
+| Column | Meaning / unit |
+|---|---|
+| `signal` | Aligned strategy signal (-1 sell, 0 none, +1 buy). |
+| `position` | Simulated position after the current bar (0 flat, 1 long). |
+| `trade` | Position transition (-1 exit, 0 unchanged, +1 entry). Nonzero rows count simulated movements, including an entry still open at the end. |
+| `ret` | Fractional close-to-close return. |
+| `strategy_ret` | Fractional gross strategy return using the previous bar's position. |
+| `fees` | Fee amount in normalized equity units (initial capital 1.0), zero on bars without a transition. |
+| `slip_cost` | Adverse execution-price fraction on transition bars (e.g. 8 bps = 0.0008), zero otherwise. The fraction is separate from monetary cost. |
+| `strategy_ret_net` | Actual fractional net equity return per bar, including execution costs. |
+| `equity` | Actual normalized mark-to-market equity, initially based on capital 1.0. |
+
+Terminal open positions remain open. No closing transition, synthetic initial
+equity row or round-trip trade ledger is generated. A zero-trade run still
+contains the full effective series.
+
+The manifest has `schema_version: "1.0"`, `run_id`, `ticker`, `interval`,
+`data_source` (current source `yfinance`, with `auto_adjust: true`),
+`requested.start` (inclusive) and `requested.end` (exclusive),
+`observed` (source frame) and `effective` (backtest frame). Each of the latter
+two contains the relative `file_name`, lowercase hexadecimal SHA-256
+`sha256`, `rows`, `timestamp_min`, `timestamp_max`, `index_name` and
+`timezone` (null for a naive index). `excluded_rows` records the difference in
+row counts after indicator warmup/filtering. Requested coverage can differ from
+observed coverage because the source determines data availability.
+
+Verify the two exact CSV files offline from their containing run directory.
+
+```python
+import hashlib
+import json
+from pathlib import Path
+
+root = Path(".")
+manifest = json.loads((root / "historical_evidence_manifest.json").read_text(encoding="utf-8"))
+for section, name in (
+    ("observed", "historical_ohlcv.csv"),
+    ("effective", "historical_timeseries.csv"),
+):
+    entry = manifest[section]
+    digest = hashlib.sha256((root / name).read_bytes()).hexdigest()
+    if entry["file_name"] != name or digest != entry["sha256"]:
+        raise ValueError(f"Historical evidence integrity mismatch: {name}")
+```
+
+Changing even one CSV byte invalidates the corresponding manifest hash. The
+manifest identifies these file bytes independently of the quantitative-authority
+digest, which continues to bind the existing metric payload and policies.
+
+The three filenames appear in the existing top-level report artifact list and,
+as a complete set, under `machine_contract.artifacts` using the keys
+`historical_ohlcv`, `historical_timeseries` and `historical_evidence_manifest`.
+Discovery links identify the saved files. Use the manifest to verify integrity.
+The CSVs and then the manifest must be written before the successful canonical
+metadata, metrics and report are published. A write failure fails the launch and
+can leave partial files in its new directory for inspection. A run-ID collision
+fails before writing to the existing directory.
+
+Older run directories remain readable with their existing artifact links.
+There is no backfill of earlier runs.
+
 ## Shared Run Index
 
 QuantLab maintains a shared run-history index under:

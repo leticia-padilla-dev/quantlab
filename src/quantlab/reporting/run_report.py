@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 
 import pandas as pd
+from quantlab.reporting.historical_evidence import HISTORICAL_EVIDENCE_ARTIFACTS
 from quantlab.reporting.report_summary import build_standard_summary
 from quantlab.runs.artifacts import (
     CANONICAL_CONFIG_FILENAME,
@@ -218,6 +219,15 @@ def build_report(run_dir: str) -> Dict[str, Any]:
 
     if "machine_contract" in report:
         report["machine_contract"]["artifacts"] = _artifact_names_for_command(command)
+        if (
+            command == "run"
+            and mode == "run"
+            and report["status"] == "success"
+            and set(HISTORICAL_EVIDENCE_ARTIFACTS.values()).issubset(
+                artifact["file_name"] for artifact in artifacts
+            )
+        ):
+            report["machine_contract"]["artifacts"].update(HISTORICAL_EVIDENCE_ARTIFACTS)
 
     # Preserve legacy summary structures (e.g. walkforward summary tables)
     # and add the machine-readable KPI block additively.
